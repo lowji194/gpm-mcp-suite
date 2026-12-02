@@ -42,12 +42,23 @@ gpm-mcp-suite/
 │   ├── enable-funnel.ps1
 │   └── winsw.xml
 ├── proxy/                           # GPMLoginCDPCloseProxy
-│   ├── gpm_close_proxy.py           # Proxy forward + Browser.close + get_profile_status
+│   ├── gpm_close_proxy.py           # Proxy forward + Browser.close + get_profile_status + Tailscale CDP forwarder
 │   ├── GPMLoginCDPCloseProxy.xml    # Cấu hình WinSW service
 │   └── install-proxy-service.ps1    # Script cài đặt service trên Windows
+├── client-bridge/                   # Cầu nối 2 máy cho FPlus / Selenium ở máy khác
+│   ├── gpm_fplus_bridge.py          # Forward API + tự động tunnel 127.0.0.1:<port> -> Tailscale IP:<port>
+│   └── start-fplus-bridge.ps1       # Khởi chạy nền trên cổng 127.0.0.1:9498
 ├── .env.example                     # Mẫu biến môi trường (không chứa secret thật)
 └── .gitignore
 ```
+
+### 3. Chạy mô hình 2 máy cho FPlus / Selenium (Client khác máy `win-gpm`)
+1. Copy `gpmdriver.exe` (`ChromiumCore_v142` / `ChromiumCore_v158`) về `%APPDATA%\GPMLoginGlobal\Browsers\...` trên máy chạy FPlus.
+2. Chạy cầu nối cục bộ trên máy chạy FPlus:
+   ```powershell
+   .\client-bridge\start-fplus-bridge.ps1
+   ```
+3. Trong FPlus, chọn `GpmLoginGlobal` và đặt `ApiUrl` là `http://127.0.0.1:9498`. Cầu nối sẽ tự mở tunnel TCP `127.0.0.1:<cdp_port>` -> `<win-gpm-tailscale-ip>:<cdp_port>` mỗi khi mở profile và đóng tunnel khi tắt profile.
 
 ## Cài đặt nhanh trên Windows
 

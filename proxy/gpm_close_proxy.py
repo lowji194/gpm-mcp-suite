@@ -6,9 +6,11 @@ import base64
 import json
 import os
 import re
+import select
 import socket
 import struct
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -20,6 +22,110 @@ UPSTREAM = os.environ.get("GPM_UPSTREAM", "http://127.0.0.1:9495").rstrip("/")
 LISTEN_HOST = os.environ.get("GPM_PROXY_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("GPM_PROXY_PORT", "9497"))
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _detect_tailscale_ip() -> str:
+    env_ip = os.environ.get("GPM_TAILSCALE_IP", "").strip()
+    if env_ip:
+        return env_ip
+    try:
+        res = subprocess.run(
+            ["tailscale", "ip", "-4"],
+            capture_output=True, text=True, timeout=5, creationflags=NO_WINDOW,
+        )
+        if res.returncode == 0:
+            for line in res.stdout.splitlines():
+                ip = line.strip()
+                if ip.startswith("100."):
+                    return ip
+    except Exception:
+        pass
+    return ""
+
+
+class CDPForwardManager:
+    """Expose local 127.0.0.1:<cdp_port> strictly on Tailscale IP for remote 2-machine FPlus/Selenium."""
+
+    def __init__(self) -> None:
+        self._bind_ip = _detect_tailscale_ip()
+        self._lock = threading.Lock()
+        self._servers: dict[int, tuple[socket.socket, threading.Event]] = {}
+
+    def ensure_port(self, port: int) -> bool:
+        if not self._bind_ip or not port or port <= 0:
+            return False
+        with self._lock:
+            if port in self._servers:
+                return True
+            try:
+                srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                srv.bind((self._bind_ip, port))
+                srv.listen(64)
+                srv.settimeout(1.0)
+            except Exception:
+                return False
+            stop_ev = threading.Event()
+            self._servers[port] = (srv, stop_ev)
+            t = threading.Thread(target=self._accept_loop, args=(port, srv, stop_ev), daemon=True)
+            t.start()
+            return True
+
+    def close_port(self, port: int | None) -> None:
+        if not port:
+            return
+        with self._lock:
+            entry = self._servers.pop(port, None)
+        if entry:
+            srv, stop_ev = entry
+            stop_ev.set()
+            try:
+                srv.close()
+            except Exception:
+                pass
+
+    def _accept_loop(self, port: int, srv: socket.socket, stop_ev: threading.Event) -> None:
+        while not stop_ev.is_set():
+            try:
+                client, _ = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            threading.Thread(target=self._pipe_conn, args=(client, port), daemon=True).start()
+
+    @staticmethod
+    def _pipe_conn(client: socket.socket, port: int) -> None:
+        upstream: socket.socket | None = None
+        try:
+            upstream = socket.create_connection(("127.0.0.1", port), timeout=5)
+            client.setblocking(False)
+            upstream.setblocking(False)
+            conns = [client, upstream]
+            while True:
+                readable, _, exceptional = select.select(conns, [], conns, 60.0)
+                if exceptional:
+                    break
+                if not readable:
+                    continue
+                for s in readable:
+                    data = s.recv(65536)
+                    if not data:
+                        return
+                    target = upstream if s is client else client
+                    target.sendall(data)
+        except Exception:
+            pass
+        finally:
+            for s in (client, upstream):
+                if s is not None:
+                    try:
+                        s.close()
+                    except Exception:
+                        pass
+
+
+CDP_FORWARDER = CDPForwardManager()
 
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 CLOSE_RE = re.compile(r"^/api/v1/profiles/(?:stop|close)/([^/?]+)(?:\?.*)?$")
@@ -367,6 +473,7 @@ def close_profile_real(identifier: str) -> dict[str, Any]:
             "remaining_processes": 0,
         }
     pids, cdp_port, _ = find_profile_processes(pid, sp)
+    CDP_FORWARDER.close_port(cdp_port)
     cdp_closed = False
     if cdp_port:
         cdp_closed = send_cdp_browser_close(cdp_port)
@@ -595,6 +702,14 @@ class ProxyHandler(BaseHTTPRequestHandler):
             with urllib.request.urlopen(req, timeout=60) as resp:
                 raw = resp.read()
                 ctype = resp.headers.get("Content-Type", "")
+                if resp.status == 200 and "/profiles/start/" in self.path:
+                    try:
+                        s_obj = json.loads(raw.decode("utf-8", errors="replace"))
+                        port_val = ((s_obj.get("data") or {}).get("remote_debugging_port")) if isinstance(s_obj, dict) else None
+                        if isinstance(port_val, int) and port_val > 0:
+                            CDP_FORWARDER.ensure_port(port_val)
+                    except Exception:
+                        pass
                 if is_tools_list and resp.status == 200:
                     raw = inject_status_tool_into_tools_list(raw, ctype)
                 self.send_response(resp.status)
