@@ -1,0 +1,15 @@
+<service>
+  <id>GPMFPlusBridge</id>
+  <name>GPM FPlus 2-Machine CDP Bridge</name>
+  <description>Local HTTP and CDP TCP tunnel bridge on 127.0.0.1:9498 to remote GPMLogin on win-gpm.</description>
+  <executable>PYTHON_EXE_PLACEHOLDER</executable>
+  <arguments>gpm_fplus_bridge.py</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <logpath>%BASE%\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>5120</sizeThreshold>
+    <keepFiles>3</keepFiles>
+  </log>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="3 sec"/>
+</service>
