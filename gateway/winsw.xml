@@ -1,0 +1,19 @@
+<service>
+  <id>WIN-GPM-OAuth-MCP-Gateway</id>
+  <name>WIN-GPM OAuth MCP Gateway</name>
+  <description>Standalone OAuth 2.1 + PKCE MCP Gateway for GPM Login on 127.0.0.1:9496.</description>
+  <executable>C:\ProgramData\GPM-OAuth-MCP-Gateway\.venv\Scripts\python.exe</executable>
+  <arguments>-m uvicorn app:app --host 127.0.0.1 --port 9496 --log-level info</arguments>
+  <workingdirectory>C:\ProgramData\GPM-OAuth-MCP-Gateway</workingdirectory>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="5 sec" />
+  <onfailure action="restart" delay="10 sec" />
+  <onfailure action="restart" delay="30 sec" />
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>10 sec</stoptimeout>
+  <logpath>C:\ProgramData\GPM-OAuth-MCP-Gateway\data\service-logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

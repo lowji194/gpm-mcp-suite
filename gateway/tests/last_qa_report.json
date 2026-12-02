@@ -1,0 +1,777 @@
+{
+  "total": 110,
+  "passed": 110,
+  "failed": 0,
+  "results": [
+    {
+      "tool": "list_browser_versions",
+      "expected": "list browser versions",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "list_extensions",
+      "expected": "list extensions",
+      "pass": true,
+      "duration_ms": 4,
+      "error": null
+    },
+    {
+      "tool": "list_groups",
+      "expected": "list groups",
+      "pass": true,
+      "duration_ms": 4,
+      "error": null
+    },
+    {
+      "tool": "create_group",
+      "expected": "create QA group",
+      "pass": true,
+      "duration_ms": 7,
+      "error": null
+    },
+    {
+      "tool": "get_group",
+      "expected": "get QA group",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "update_group",
+      "expected": "update QA group",
+      "pass": true,
+      "duration_ms": 5,
+      "error": null
+    },
+    {
+      "tool": "list_proxies",
+      "expected": "list proxies redacted",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "create_proxy",
+      "expected": "create QA proxy",
+      "pass": true,
+      "duration_ms": 4,
+      "error": null
+    },
+    {
+      "tool": "get_proxy",
+      "expected": "get QA proxy redacted",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "update_proxy",
+      "expected": "update QA proxy",
+      "pass": true,
+      "duration_ms": 5,
+      "error": null
+    },
+    {
+      "tool": "list_profiles",
+      "expected": "list profiles redacted",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "create_profile",
+      "expected": "create QA profile 1",
+      "pass": true,
+      "duration_ms": 11,
+      "error": null
+    },
+    {
+      "tool": "create_profile",
+      "expected": "create QA profile 2",
+      "pass": true,
+      "duration_ms": 11,
+      "error": null
+    },
+    {
+      "tool": "get_profile",
+      "expected": "get QA profile 1",
+      "pass": true,
+      "duration_ms": 4,
+      "error": null
+    },
+    {
+      "tool": "update_profile",
+      "expected": "update QA profile 1",
+      "pass": true,
+      "duration_ms": 6,
+      "error": null
+    },
+    {
+      "tool": "start_profile",
+      "expected": "start QA profile 1",
+      "pass": true,
+      "duration_ms": 2134,
+      "error": null
+    },
+    {
+      "tool": "browser_connect",
+      "expected": "connect profile 1",
+      "pass": true,
+      "duration_ms": 58,
+      "error": null
+    },
+    {
+      "tool": "browser_connect",
+      "expected": "connect profile 2 concurrently",
+      "pass": true,
+      "duration_ms": 2169,
+      "error": null
+    },
+    {
+      "tool": "browser_navigate",
+      "expected": "navigate profile 2",
+      "pass": true,
+      "duration_ms": 42,
+      "error": null
+    },
+    {
+      "tool": "browser_disconnect",
+      "expected": "disconnect profile 2 without closing browser",
+      "pass": true,
+      "duration_ms": 6,
+      "error": null
+    },
+    {
+      "tool": "stop_profile",
+      "expected": "stop profile 2",
+      "pass": true,
+      "duration_ms": 4,
+      "error": null
+    },
+    {
+      "tool": "browser_list_sessions",
+      "expected": "list sessions",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_status",
+      "expected": "status session 1",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "browser_get_viewport",
+      "expected": "get viewport before set",
+      "pass": true,
+      "duration_ms": 6,
+      "error": null
+    },
+    {
+      "tool": "browser_set_viewport",
+      "expected": "set viewport",
+      "pass": true,
+      "duration_ms": 9,
+      "error": null
+    },
+    {
+      "tool": "browser_navigate",
+      "expected": "navigate to QA fixture",
+      "pass": true,
+      "duration_ms": 66,
+      "error": null
+    },
+    {
+      "tool": "browser_navigate",
+      "expected": "navigate to page2",
+      "pass": true,
+      "duration_ms": 26,
+      "error": null
+    },
+    {
+      "tool": "browser_back",
+      "expected": "go back",
+      "pass": true,
+      "duration_ms": 15021,
+      "error": null
+    },
+    {
+      "tool": "browser_forward",
+      "expected": "go forward",
+      "pass": true,
+      "duration_ms": 15012,
+      "error": null
+    },
+    {
+      "tool": "browser_back",
+      "expected": "back to main",
+      "pass": true,
+      "duration_ms": 15009,
+      "error": null
+    },
+    {
+      "tool": "browser_reload",
+      "expected": "reload main",
+      "pass": true,
+      "duration_ms": 48,
+      "error": null
+    },
+    {
+      "tool": "browser_wait_for_navigation",
+      "expected": "wait for nav",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "browser_snapshot",
+      "expected": "snapshot",
+      "pass": true,
+      "duration_ms": 10,
+      "error": null
+    },
+    {
+      "tool": "browser_screenshot",
+      "expected": "screenshot",
+      "pass": true,
+      "duration_ms": 92,
+      "error": null
+    },
+    {
+      "tool": "browser_get_html",
+      "expected": "get_html with selector",
+      "pass": true,
+      "duration_ms": 37,
+      "error": null
+    },
+    {
+      "tool": "browser_get_text",
+      "expected": "get_text",
+      "pass": true,
+      "duration_ms": 4,
+      "error": null
+    },
+    {
+      "tool": "browser_get_title",
+      "expected": "get_title",
+      "pass": true,
+      "duration_ms": 4,
+      "error": null
+    },
+    {
+      "tool": "browser_get_url",
+      "expected": "get_url",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_get_attributes",
+      "expected": "get_attributes",
+      "pass": true,
+      "duration_ms": 7,
+      "error": null
+    },
+    {
+      "tool": "browser_find_elements",
+      "expected": "find_elements",
+      "pass": true,
+      "duration_ms": 36,
+      "error": null
+    },
+    {
+      "tool": "browser_focus",
+      "expected": "focus",
+      "pass": true,
+      "duration_ms": 6,
+      "error": null
+    },
+    {
+      "tool": "browser_fill",
+      "expected": "fill",
+      "pass": true,
+      "duration_ms": 12,
+      "error": null
+    },
+    {
+      "tool": "browser_type",
+      "expected": "type contenteditable",
+      "pass": true,
+      "duration_ms": 256,
+      "error": null
+    },
+    {
+      "tool": "browser_press_key",
+      "expected": "press_key",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "browser_select_option",
+      "expected": "select_option",
+      "pass": true,
+      "duration_ms": 6,
+      "error": null
+    },
+    {
+      "tool": "browser_check",
+      "expected": "check",
+      "pass": true,
+      "duration_ms": 45,
+      "error": null
+    },
+    {
+      "tool": "browser_uncheck",
+      "expected": "uncheck",
+      "pass": true,
+      "duration_ms": 62,
+      "error": null
+    },
+    {
+      "tool": "browser_fill_form",
+      "expected": "fill_form",
+      "pass": true,
+      "duration_ms": 126,
+      "error": null
+    },
+    {
+      "tool": "browser_click",
+      "expected": "click",
+      "pass": true,
+      "duration_ms": 59,
+      "error": null
+    },
+    {
+      "tool": "browser_double_click",
+      "expected": "double_click",
+      "pass": true,
+      "duration_ms": 63,
+      "error": null
+    },
+    {
+      "tool": "browser_right_click",
+      "expected": "right_click",
+      "pass": true,
+      "duration_ms": 62,
+      "error": null
+    },
+    {
+      "tool": "browser_hover",
+      "expected": "hover",
+      "pass": true,
+      "duration_ms": 90,
+      "error": null
+    },
+    {
+      "tool": "browser_drag",
+      "expected": "drag",
+      "pass": true,
+      "duration_ms": 189,
+      "error": null
+    },
+    {
+      "tool": "browser_scroll",
+      "expected": "scroll",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "browser_wait_for_element",
+      "expected": "wait_for_element",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "browser_wait_for_text",
+      "expected": "wait_for_text",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "browser_handle_dialog",
+      "expected": "handle_dialog config",
+      "pass": true,
+      "duration_ms": 2,
+      "error": null
+    },
+    {
+      "tool": "browser_click",
+      "expected": "trigger alert",
+      "pass": true,
+      "duration_ms": 58,
+      "error": null
+    },
+    {
+      "tool": "browser_click",
+      "expected": "trigger console",
+      "pass": true,
+      "duration_ms": 55,
+      "error": null
+    },
+    {
+      "tool": "browser_console_logs",
+      "expected": "console_logs",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_click",
+      "expected": "trigger fetch",
+      "pass": true,
+      "duration_ms": 59,
+      "error": null
+    },
+    {
+      "tool": "browser_network_requests",
+      "expected": "network_requests",
+      "pass": true,
+      "duration_ms": 2,
+      "error": null
+    },
+    {
+      "tool": "browser_network_response",
+      "expected": "network_response",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_evaluate",
+      "expected": "evaluate",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "browser_get_frames",
+      "expected": "get_frames",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_switch_frame",
+      "expected": "switch_frame",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_click",
+      "expected": "click inside iframe",
+      "pass": true,
+      "duration_ms": 52,
+      "error": null
+    },
+    {
+      "tool": "browser_switch_frame",
+      "expected": "switch back to main frame",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_cdp_command",
+      "expected": "cdp_command allowlisted",
+      "pass": true,
+      "duration_ms": 4,
+      "error": null
+    },
+    {
+      "tool": "browser_stage_upload",
+      "expected": "stage upload",
+      "pass": true,
+      "duration_ms": 2,
+      "error": null
+    },
+    {
+      "tool": "browser_upload",
+      "expected": "upload file",
+      "pass": true,
+      "duration_ms": 10,
+      "error": null
+    },
+    {
+      "tool": "browser_download",
+      "expected": "download HTTP",
+      "pass": true,
+      "duration_ms": 181,
+      "error": null
+    },
+    {
+      "tool": "browser_download",
+      "expected": "download Blob",
+      "pass": true,
+      "duration_ms": 172,
+      "error": null
+    },
+    {
+      "tool": "browser_download",
+      "expected": "download Data URL",
+      "pass": true,
+      "duration_ms": 168,
+      "error": null
+    },
+    {
+      "tool": "browser_list_downloads",
+      "expected": "list_downloads",
+      "pass": true,
+      "duration_ms": 4,
+      "error": null
+    },
+    {
+      "tool": "browser_get_download",
+      "expected": "get_download UTF-8 non-empty",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_get_download",
+      "expected": "get_download base64 non-empty",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_get_download",
+      "expected": "get_download data URL non-empty",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "browser_get_download",
+      "expected": "get_download missing",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_get_download",
+      "expected": "get_download traversal",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_get_url",
+      "expected": "browser_get_url TAB_NOT_FOUND",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_snapshot",
+      "expected": "browser_snapshot TAB_NOT_FOUND",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_console_logs",
+      "expected": "browser_console_logs TAB_NOT_FOUND",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_network_requests",
+      "expected": "browser_network_requests TAB_NOT_FOUND",
+      "pass": true,
+      "duration_ms": 1,
+      "error": null
+    },
+    {
+      "tool": "browser_evaluate",
+      "expected": "inject detached blob button",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "browser_download",
+      "expected": "download detached Blob click",
+      "pass": true,
+      "duration_ms": 163,
+      "error": null
+    },
+    {
+      "tool": "browser_get_url",
+      "expected": "url before http no-disposition download",
+      "pass": true,
+      "duration_ms": 2,
+      "error": null
+    },
+    {
+      "tool": "browser_download",
+      "expected": "download HTTP without Content-Disposition",
+      "pass": true,
+      "duration_ms": 9,
+      "error": null
+    },
+    {
+      "tool": "browser_get_url",
+      "expected": "url after http no-disposition download",
+      "pass": true,
+      "duration_ms": 2,
+      "error": null
+    },
+    {
+      "tool": "browser_new_tab",
+      "expected": "open tab_2 for data download",
+      "pass": true,
+      "duration_ms": 76,
+      "error": null
+    },
+    {
+      "tool": "browser_download",
+      "expected": "download data URL on tab_2",
+      "pass": true,
+      "duration_ms": 111,
+      "error": null
+    },
+    {
+      "tool": "browser_tabs",
+      "expected": "verify tab_2 kept open and active",
+      "pass": true,
+      "duration_ms": 4,
+      "error": null
+    },
+    {
+      "tool": "browser_close_tab",
+      "expected": "close tab_2",
+      "pass": true,
+      "duration_ms": 10,
+      "error": null
+    },
+    {
+      "tool": "browser_pdf",
+      "expected": "export PDF",
+      "pass": true,
+      "duration_ms": 87,
+      "error": null
+    },
+    {
+      "tool": "browser_handle_permissions",
+      "expected": "grant permissions",
+      "pass": true,
+      "duration_ms": 3,
+      "error": null
+    },
+    {
+      "tool": "browser_handle_permissions",
+      "expected": "clear permissions",
+      "pass": true,
+      "duration_ms": 2,
+      "error": null
+    },
+    {
+      "tool": "browser_click",
+      "expected": "open popup",
+      "pass": true,
+      "duration_ms": 66,
+      "error": null
+    },
+    {
+      "tool": "browser_handle_popup",
+      "expected": "list popups",
+      "pass": true,
+      "duration_ms": 2,
+      "error": null
+    },
+    {
+      "tool": "browser_tabs",
+      "expected": "list tabs",
+      "pass": true,
+      "duration_ms": 5,
+      "error": null
+    },
+    {
+      "tool": "browser_new_tab",
+      "expected": "new tab",
+      "pass": true,
+      "duration_ms": 40,
+      "error": null
+    },
+    {
+      "tool": "browser_switch_tab",
+      "expected": "switch tab",
+      "pass": true,
+      "duration_ms": 9,
+      "error": null
+    },
+    {
+      "tool": "browser_close_tab",
+      "expected": "close tab",
+      "pass": true,
+      "duration_ms": 10,
+      "error": null
+    },
+    {
+      "tool": "browser_batch_actions",
+      "expected": "batch_actions",
+      "pass": true,
+      "duration_ms": 28,
+      "error": null
+    },
+    {
+      "tool": "browser_reconnect",
+      "expected": "reconnect",
+      "pass": true,
+      "duration_ms": 25,
+      "error": null
+    },
+    {
+      "tool": "browser_disconnect",
+      "expected": "disconnect",
+      "pass": true,
+      "duration_ms": 7,
+      "error": null
+    },
+    {
+      "tool": "stop_profile",
+      "expected": "stop profile 1",
+      "pass": true,
+      "duration_ms": 5,
+      "error": null
+    },
+    {
+      "tool": "delete_profile",
+      "expected": "cleanup QA profile",
+      "pass": true,
+      "duration_ms": 37,
+      "error": null
+    },
+    {
+      "tool": "delete_profile",
+      "expected": "cleanup QA profile",
+      "pass": true,
+      "duration_ms": 30,
+      "error": null
+    },
+    {
+      "tool": "delete_proxy",
+      "expected": "cleanup QA proxy",
+      "pass": true,
+      "duration_ms": 10,
+      "error": null
+    },
+    {
+      "tool": "delete_group",
+      "expected": "cleanup QA group",
+      "pass": true,
+      "duration_ms": 12,
+      "error": null
+    }
+  ]
+}

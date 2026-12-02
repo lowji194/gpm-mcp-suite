@@ -1,0 +1,18 @@
+<service>
+  <id>GPMLoginCDPCloseProxy</id>
+  <name>GPMLogin CDP Close Proxy</name>
+  <description>Reverse proxy on 127.0.0.1:9497 for GPMLogin API (9495) with CDP Browser.close on /stop and /close.</description>
+  <executable>C:\Users\Admin\AppData\Local\Programs\Python\Python312\python.exe</executable>
+  <arguments>-u D:\Drive\gpm-close-proxy\gpm_close_proxy.py</arguments>
+  <workingdirectory>D:\Drive\gpm-close-proxy</workingdirectory>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="3 sec" />
+  <onfailure action="restart" delay="10 sec" />
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>10 sec</stoptimeout>
+  <logpath>D:\Drive\gpm-close-proxy\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

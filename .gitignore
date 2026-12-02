@@ -1,0 +1,26 @@
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# Virtual environments & Python cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Runtime data, logs, workspaces & backups
+data/
+logs/
+workspace/
+backup_*/
+*.bak*
+*.log
+*.sqlite*
+*.db
+*.pem
+*.key
+
+# Binaries (download WinSW separately during install)
+*.exe
