@@ -696,8 +696,30 @@ class ProxyHandler(BaseHTTPRequestHandler):
             except Exception:
                 pass
 
+        fwd_path = self.path
+        if "/profiles/start/" in fwd_path and "ChromeExtensions" in urllib.parse.unquote(fwd_path):
+            parsed_url = urllib.parse.urlsplit(fwd_path)
+            pairs = urllib.parse.parse_qsl(parsed_url.query, keep_blank_values=True)
+            new_pairs = []
+            for k, v in pairs:
+                if k == "addition_args":
+                    v = re.sub(
+                        r'[A-Za-z]:\\[^"]*?ChromeExtensions\\',
+                        r'D:\\Drive\\FPlusExtensions\\',
+                        v,
+                        flags=re.IGNORECASE,
+                    )
+                new_pairs.append((k, v))
+            fwd_path = urllib.parse.urlunsplit((
+                parsed_url.scheme,
+                parsed_url.netloc,
+                parsed_url.path,
+                urllib.parse.urlencode(new_pairs, quote_via=urllib.parse.quote),
+                parsed_url.fragment,
+            ))
+
         headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "content-length", "connection")}
-        req = urllib.request.Request(f"{UPSTREAM}{self.path}", data=body, headers=headers, method=method)
+        req = urllib.request.Request(f"{UPSTREAM}{fwd_path}", data=body, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:
                 raw = resp.read()
