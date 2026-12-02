@@ -98,22 +98,31 @@ class CDPForwardManager:
     def _pipe_conn(client: socket.socket, port: int) -> None:
         upstream: socket.socket | None = None
         try:
-            upstream = socket.create_connection(("127.0.0.1", port), timeout=5)
-            client.setblocking(False)
-            upstream.setblocking(False)
-            conns = [client, upstream]
-            while True:
-                readable, _, exceptional = select.select(conns, [], conns, 60.0)
-                if exceptional:
-                    break
-                if not readable:
-                    continue
-                for s in readable:
-                    data = s.recv(65536)
-                    if not data:
-                        return
-                    target = upstream if s is client else client
-                    target.sendall(data)
+            upstream = socket.create_connection(("127.0.0.1", port), timeout=10)
+            client.settimeout(None)
+            upstream.settimeout(None)
+
+            def _pump(src: socket.socket, dst: socket.socket) -> None:
+                try:
+                    while True:
+                        data = src.recv(65536)
+                        if not data:
+                            break
+                        dst.sendall(data)
+                except Exception:
+                    pass
+                finally:
+                    try:
+                        dst.shutdown(socket.SHUT_WR)
+                    except Exception:
+                        pass
+
+            t1 = threading.Thread(target=_pump, args=(client, upstream), daemon=True)
+            t2 = threading.Thread(target=_pump, args=(upstream, client), daemon=True)
+            t1.start()
+            t2.start()
+            t1.join()
+            t2.join()
         except Exception:
             pass
         finally:
