@@ -13,7 +13,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-REMOTE_API = os.environ.get("GPM_REMOTE_API_URL", "https://win-gpm.tail979fc8.ts.net").rstrip("/")
+REMOTE_API = os.environ.get("GPM_REMOTE_API_URL", "").rstrip("/")
 REMOTE_CDP_HOST = os.environ.get("GPM_REMOTE_CDP_HOST", "100.83.164.91").strip()
 LISTEN_HOST = os.environ.get("GPM_BRIDGE_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("GPM_BRIDGE_PORT", "9498"))

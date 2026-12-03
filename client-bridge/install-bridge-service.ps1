@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 param(
     [string]$InstallDir = "C:\ProgramData\GPM-FPlus-Bridge",
-    [string]$RemoteApiUrl = "https://win-gpm.tail979fc8.ts.net",
+    [string]$RemoteApiUrl = "https://your-gpm-host.ts.net",
     [string]$RemoteCdpHost = "100.83.164.91"
 )
 

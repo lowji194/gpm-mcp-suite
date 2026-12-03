@@ -83,14 +83,14 @@ gpm-mcp-suite/
   ```
 - **REST kiểm tra theo UUID hoặc Tên profile**:
   ```http
-  GET http://127.0.0.1:9497/api/v1/profiles/status/TaskGPT
-  GET http://127.0.0.1:9497/api/v1/profiles/status/eeab067d-e7fb-460a-9511-d2c659905059
+  GET http://127.0.0.1:9497/api/v1/profiles/status/MyProfile
+  GET http://127.0.0.1:9497/api/v1/profiles/status/<profile-uuid>
   ```
 - **MCP `get_profile_status` (truyền `id` hoặc `name`, hoặc bỏ trống để liệt kê)**:
   ```json
-  { "name": "get_profile_status", "arguments": { "name": "TaskGPT" } }
+  { "name": "get_profile_status", "arguments": { "name": "MyProfile" } }
   ```
 - **MCP `browser_connect` gắn vào Chrome đang mở (không khởi động lại)**:
   ```json
-  { "name": "browser_connect", "arguments": { "profile_id": "TaskGPT", "start_if_needed": false } }
+  { "name": "browser_connect", "arguments": { "profile_id": "MyProfile", "start_if_needed": false } }
   ```

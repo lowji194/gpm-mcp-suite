@@ -45,7 +45,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("win-gpm-oauth")
 
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://gpm.theloi.dev").rstrip("/")
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://127.0.0.1:9496").rstrip("/")
 ISSUER = os.getenv("OAUTH_ISSUER", PUBLIC_BASE_URL).rstrip("/")
 RESOURCE = os.getenv("MCP_RESOURCE", PUBLIC_BASE_URL + "/mcp").rstrip("/")
 GPM_MCP_URL = os.getenv("GPM_MCP_URL", "http://127.0.0.1:9495/mcp").strip()
