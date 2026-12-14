@@ -443,6 +443,8 @@ def get_profile_status_real(identifier: str) -> dict[str, Any]:
     pids, cdp_port, driver_port = find_profile_processes(pid, sp)
     is_running = len(pids) > 0
     cdp_info = inspect_cdp(cdp_port if is_running else None)
+    if is_running and cdp_port and cdp_info["cdp_ready"]:
+        CDP_FORWARDER.ensure_port(cdp_port)
     return {
         "profile_id": pid,
         "profile_name": pname,
