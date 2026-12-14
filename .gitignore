@@ -24,3 +24,6 @@ backup_*/
 
 # Binaries (download WinSW separately during install)
 *.exe
+
+# Local test output reports
+gateway/tests/last_qa_report.json

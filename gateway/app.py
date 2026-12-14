@@ -65,6 +65,8 @@ OAUTH_REDIRECT_URI = os.getenv("OAUTH_REDIRECT_URI", "https://chatgpt.com/connec
 OAUTH_TOKEN_AUTH_METHOD = os.getenv("OAUTH_TOKEN_AUTH_METHOD", "none").strip()
 RESOURCE_METADATA_URL = PUBLIC_BASE_URL + "/.well-known/oauth-protected-resource"
 AUTH_METADATA_URL = ISSUER + "/.well-known/oauth-authorization-server"
+ADMIN_BEARER_TOKEN = os.getenv("ADMIN_BEARER_TOKEN", "").strip()
+ADMIN_UNREDACT = os.getenv("ADMIN_UNREDACT", "true").strip().lower() in ("1", "true", "yes")
 
 PH = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=2, hash_len=32, salt_len=16)
 _client_metadata_cache = {}
@@ -823,6 +825,10 @@ async def revoke(request: Request):
     return Response(status_code=200, headers={"Cache-Control": "no-store"})
 
 
+def is_admin_token(token_value: str) -> bool:
+    return bool(ADMIN_BEARER_TOKEN and token_value and secrets.compare_digest(token_value, ADMIN_BEARER_TOKEN))
+
+
 def verify_access_token(token_value: str):
     claims = jwt.decode(
         token_value,
@@ -848,10 +854,12 @@ async def mcp_proxy(request: Request):
     if not auth.lower().startswith("bearer "):
         return unauthorized()
     token_value = auth[7:].strip()
-    try:
-        verify_access_token(token_value)
-    except Exception:
-        return unauthorized()
+    is_admin = is_admin_token(token_value)
+    if not is_admin:
+        try:
+            verify_access_token(token_value)
+        except Exception:
+            return unauthorized()
 
     headers = {}
     for key, value in request.headers.items():
@@ -883,6 +891,7 @@ async def mcp_proxy(request: Request):
                 request.app.state.http,
                 tool_name,
                 tool_args,
+                admin_mode=is_admin,
             )
             resp_headers = {"Cache-Control": "no-store"}
             if "mcp-session-id" in request.headers:
@@ -892,6 +901,16 @@ async def mcp_proxy(request: Request):
                 status_code=200,
                 headers=resp_headers,
             )
+        if tool_name in ("stop_profile", "close_profile", "delete_profile"):
+            targs = params.get("arguments") or {}
+            stop_ident = str(
+                targs.get("id") or targs.get("profile_id") or targs.get("name") or targs.get("profile_name") or ""
+            ).strip()
+            if stop_ident:
+                try:
+                    await request.app.state.browser_manager.disconnect(profile_id=stop_ident)
+                except Exception:
+                    pass
 
     try:
         upstream_request = request.app.state.http.build_request(
@@ -956,7 +975,7 @@ async def mcp_proxy(request: Request):
             if tool_called == "start_profile":
                 pid = str(((rpc.get("params") or {}).get("arguments") or {}).get("id") or "")
                 request.app.state.browser_manager.remember_cdp_from_gpm_response(pid, data.get("result"))
-            elif isinstance(data, dict) and isinstance(data.get("result"), dict):
+            elif not (is_admin and ADMIN_UNREDACT) and isinstance(data, dict) and isinstance(data.get("result"), dict):
                 res_obj = data["result"]
                 if "structuredContent" in res_obj and res_obj["structuredContent"] is not None:
                     res_obj["structuredContent"] = redact_proxy_credentials(res_obj["structuredContent"])

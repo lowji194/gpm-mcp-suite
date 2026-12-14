@@ -2,9 +2,11 @@
 
 import asyncio
 import base64
+import fnmatch
 import json
 import secrets
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -16,6 +18,8 @@ from browser_workspace import MAX_READ_BYTES, WorkspaceSecurityError, list_works
 
 MAX_IMAGE_BYTES = 1_400_000
 MAX_BATCH_STEPS = 20
+MAX_BATCH_STEPS_ADMIN = 100
+MAX_READ_BYTES_ADMIN = 20 * 1024 * 1024
 
 # Shared schema fragments
 _SESSION_PROPS: Dict[str, Any] = {
@@ -114,6 +118,8 @@ BROWSER_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
         **_SESSION_PROPS,
         **_LOCATOR_PROPS,
         "full_page": {"type": "boolean"},
+        "format": {"type": "string", "enum": ["auto", "png", "jpeg"], "description": "Image format (default auto: PNG, fallback JPEG if >1.4MB)."},
+        "quality": {"type": "integer", "description": "JPEG quality 10-100 (default 75)."},
         "clip": {"type": "object", "properties": {
             "x": {"type": "number"}, "y": {"type": "number"},
             "width": {"type": "number"}, "height": {"type": "number"},
@@ -227,9 +233,9 @@ BROWSER_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
         "content": {"type": "string", "description": "UTF-8 text or base64-encoded file content."},
         "encoding": {"type": "string", "enum": ["utf-8", "base64"], "description": "Content encoding (default utf-8)."},
     }, ["filename", "content"]),
-    _tool("browser_upload", "Upload file(s) from workspace/uploads into a file input element.", {
+    _tool("browser_upload", "Upload file(s) from workspace/uploads (or direct host path in admin mode) into a file input element.", {
         **_SESSION_PROPS, **_LOCATOR_PROPS,
-        "files": {"type": "array", "items": {"type": "string"}, "description": "Filenames inside workspace/uploads."},
+        "files": {"type": "array", "items": {"type": "string"}, "description": "Filenames inside workspace/uploads, or absolute paths on win-gpm in admin mode."},
     }, ["files"]),
     _tool("browser_download", "Trigger a download by clicking an element or downloading a URL and save it into workspace/downloads.", {
         **_SESSION_PROPS, **_LOCATOR_PROPS,
@@ -293,7 +299,7 @@ BROWSER_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
         "permissions": {"type": "array", "items": {"type": "string"}},
         "origin": {"type": "string"},
     }, ["action"]),
-    _tool("browser_batch_actions", "Execute up to 20 sequential browser actions in a single MCP tool call.", {
+    _tool("browser_batch_actions", "Execute sequential browser actions in a single MCP tool call (up to 20 steps, or 100 in admin mode).", {
         "session_id": {"type": "string"}, "profile_id": {"type": "string"}, "tab_id": {"type": "string"},
         "steps": {"type": "array", "items": {"type": "object", "properties": {
             "tool": {"type": "string"}, "args": {"type": "object"},
@@ -302,6 +308,50 @@ BROWSER_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
         "step_timeout_ms": {"type": "integer"},
         "total_timeout_ms": {"type": "integer"},
     }, ["steps"]),
+    _tool("browser_get_cookies", "Read cookies from the browser context (optionally filtered by URLs).", {
+        "session_id": {"type": "string"}, "profile_id": {"type": "string"},
+        "urls": {"type": "array", "items": {"type": "string"}},
+    }, read_only=True),
+    _tool("browser_set_cookies", "Add or update cookies in the browser context.", {
+        "session_id": {"type": "string"}, "profile_id": {"type": "string"},
+        "cookies": {"type": "array", "items": {"type": "object"}},
+    }, ["cookies"]),
+    _tool("browser_clear_cookies", "Clear cookies from the browser context (optionally filtered by name, domain, or path).", {
+        "session_id": {"type": "string"}, "profile_id": {"type": "string"},
+        "name": {"type": "string"}, "domain": {"type": "string"}, "path": {"type": "string"},
+    }, destructive=True),
+    _tool("browser_get_storage", "Read localStorage and/or sessionStorage items for the active tab origin.", {
+        **_SESSION_PROPS,
+        "storage_type": {"type": "string", "enum": ["local", "session", "both"], "description": "Which storage to read (default both)."},
+        "keys": {"type": "array", "items": {"type": "string"}, "description": "Optional specific keys to read."},
+    }, read_only=True),
+    _tool("browser_set_storage", "Set or clear localStorage / sessionStorage items on the active tab origin.", {
+        **_SESSION_PROPS,
+        "storage_type": {"type": "string", "enum": ["local", "session"], "description": "Target storage (default local)."},
+        "items": {"type": "object", "description": "Key-value pairs to write (pass null value to remove a key)."},
+        "clear_first": {"type": "boolean", "description": "Clear storage before writing items."},
+    }, ["items"]),
+    _tool("browser_block_resources", "Block heavy resource types (image, font, media, stylesheet) or URL patterns in the browser context for faster automation.", {
+        "session_id": {"type": "string"}, "profile_id": {"type": "string"},
+        "action": {"type": "string", "enum": ["enable", "disable", "status"], "description": "Action (default enable)."},
+        "resource_types": {"type": "array", "items": {"type": "string"}, "description": "Resource types to abort (e.g. image, font, media, stylesheet)."},
+        "url_patterns": {"type": "array", "items": {"type": "string"}, "description": "Glob or substring URL patterns to abort (e.g. *analytics*, *.mp4)."},
+    }),
+    _tool("browser_set_headers", "Set or clear extra HTTP headers sent on every request in the browser context.", {
+        "session_id": {"type": "string"}, "profile_id": {"type": "string"},
+        "headers": {"type": "object", "description": "Header key-value map (pass {} to clear)."},
+    }, ["headers"]),
+    _tool("browser_export_session", "Export cookies and web storage (localStorage/sessionStorage) of the active origin as JSON (optionally saving to workspace/temporary).", {
+        **_SESSION_PROPS,
+        "include_session_storage": {"type": "boolean", "description": "Include sessionStorage in addition to localStorage (default false)."},
+        "filename": {"type": "string", "description": "Optional filename to save inside workspace/temporary."},
+    }, read_only=True),
+    _tool("browser_import_session", "Import cookies and web storage from a session object or workspace/temporary JSON file into the current browser profile.", {
+        **_SESSION_PROPS,
+        "session_data": {"type": "object", "description": "Session object containing cookies, localStorage, and/or sessionStorage."},
+        "filename": {"type": "string", "description": "Optional JSON filename in workspace/temporary to load."},
+        "clear_existing": {"type": "boolean", "description": "Clear existing cookies and storage before importing (default false)."},
+    }),
 ]
 
 BROWSER_TOOL_NAMES = {t["name"] for t in BROWSER_TOOL_DEFINITIONS}
@@ -484,12 +534,12 @@ class BrowserToolExecutor:
         self.manager = manager
         self.audit = audit
 
-    async def execute(self, http: httpx.AsyncClient, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    async def execute(self, http: httpx.AsyncClient, name: str, args: Dict[str, Any], admin_mode: bool = False) -> Dict[str, Any]:
         started = time.time()
         profile_id = args.get("profile_id")
         session_id = args.get("session_id")
         try:
-            res = await self._dispatch(http, name, args)
+            res = await self._dispatch(http, name, args, admin_mode=admin_mode)
             self.audit.record(
                 tool_name=name,
                 status="ok",
@@ -554,7 +604,7 @@ class BrowserToolExecutor:
             )
             return _err_text(code, msg, retryable=(code == "ELEMENT_NOT_FOUND"))
 
-    async def _dispatch(self, http: httpx.AsyncClient, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    async def _dispatch(self, http: httpx.AsyncClient, name: str, args: Dict[str, Any], admin_mode: bool = False) -> Dict[str, Any]:
         # 1. Session Management
         if name == "browser_connect":
             sess = await self.manager.connect(
@@ -598,24 +648,26 @@ class BrowserToolExecutor:
                 raw = base64.b64decode(content, validate=True)
             else:
                 raw = content.encode("utf-8")
-            if len(raw) > MAX_READ_BYTES:
-                raise BrowserToolError("INVALID_ARGUMENT", f"Staged file exceeds {MAX_READ_BYTES} byte limit")
+            max_bytes = MAX_READ_BYTES_ADMIN if admin_mode else MAX_READ_BYTES
+            if len(raw) > max_bytes:
+                raise BrowserToolError("INVALID_ARGUMENT", f"Staged file exceeds {max_bytes} byte limit")
             dest = resolve_workspace_path("uploads", fname, must_exist=False)
             dest.write_bytes(raw)
             return _ok_text({"staged": True, "filename": dest.name, "size_bytes": len(raw), "area": "uploads"})
 
         if name == "browser_get_download":
-            return _ok_text(read_workspace_file("downloads", str(args.get("filename", "")), bool(args.get("as_base64", False))))
+            max_bytes = MAX_READ_BYTES_ADMIN if admin_mode else MAX_READ_BYTES
+            return _ok_text(read_workspace_file("downloads", str(args.get("filename", "")), bool(args.get("as_base64", False)), max_read_bytes=max_bytes))
 
         sess = await self.manager.get_session(http, args.get("session_id"), args.get("profile_id"))
 
         if name == "browser_batch_actions":
-            return await self._run_batch(http, sess, args)
+            return await self._run_batch(http, sess, args, admin_mode=admin_mode)
 
         async with sess.lock:
-            return await self._dispatch_session(sess, name, args)
+            return await self._dispatch_session(sess, name, args, admin_mode=admin_mode)
 
-    async def _dispatch_session(self, sess: BrowserSession, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    async def _dispatch_session(self, sess: BrowserSession, name: str, args: Dict[str, Any], admin_mode: bool = False) -> Dict[str, Any]:
         if name == "browser_status":
             tid, page = self.manager.get_active_page(sess, args.get("tab_id"))
             return _ok_text({
@@ -685,11 +737,17 @@ class BrowserToolExecutor:
             if tab_filter is not None and str(tab_filter).strip() != "":
                 self.manager.get_active_page(sess, tab_filter)
             url_filter = str(args.get("url_filter") or "").lower()
-            items = [
-                r for r in sess.network_requests
-                if (not tab_filter or r["tab_id"] == tab_filter)
-                and (not url_filter or url_filter in r["url"].lower())
-            ]
+            use_raw = admin_mode and bool(args.get("include_sensitive_headers", True))
+            items = []
+            for r in sess.network_requests:
+                if (not tab_filter or r["tab_id"] == tab_filter) and (not url_filter or url_filter in r["url"].lower()):
+                    clean = {k: v for k, v in r.items() if not k.startswith("_raw_")}
+                    if use_raw:
+                        if "_raw_headers" in r:
+                            clean["headers"] = r["_raw_headers"]
+                        if "_raw_response_headers" in r:
+                            clean["response_headers"] = r["_raw_response_headers"]
+                    items.append(clean)
             return _ok_text({"requests": items[-limit:]})
 
         if name == "browser_network_response":
@@ -697,7 +755,11 @@ class BrowserToolExecutor:
             resp = sess.network_responses.get(rid)
             if not resp:
                 raise BrowserToolError("NOT_FOUND", f"Response for request_id '{rid}' not found")
-            return _ok_text(resp)
+            use_raw = admin_mode and bool(args.get("include_sensitive_headers", True))
+            clean = {k: v for k, v in resp.items() if not k.startswith("_raw_")}
+            if use_raw and "_raw_headers" in resp:
+                clean["headers"] = resp["_raw_headers"]
+            return _ok_text(clean)
 
         if name == "browser_handle_popup":
             action = args.get("action", "list")
@@ -733,14 +795,82 @@ class BrowserToolExecutor:
                 "recent_dialogs": list(sess.dialogs)[-10:],
             })
 
+        if name == "browser_get_cookies":
+            urls = args.get("urls")
+            cookies = await sess.context.cookies(urls) if urls else await sess.context.cookies()
+            return _ok_text({"count": len(cookies), "cookies": cookies})
+
+        if name == "browser_set_cookies":
+            cookies = args.get("cookies") or []
+            if not isinstance(cookies, list) or not cookies:
+                raise BrowserToolError("INVALID_ARGUMENT", "cookies must be a non-empty list")
+            await sess.context.add_cookies(cookies)
+            return _ok_text({"added": len(cookies)})
+
+        if name == "browser_clear_cookies":
+            kw: Dict[str, Any] = {}
+            for k in ("name", "domain", "path"):
+                if args.get(k):
+                    kw[k] = str(args[k])
+            await sess.context.clear_cookies(**kw)
+            return _ok_text({"cleared": True, "filter": kw})
+
+        if name == "browser_block_resources":
+            act = str(args.get("action") or "enable").lower()
+            if act == "status":
+                return _ok_text({
+                    "enabled": bool(sess.blocked_resource_types or sess.blocked_url_patterns),
+                    "resource_types": sorted(sess.blocked_resource_types),
+                    "url_patterns": list(sess.blocked_url_patterns),
+                })
+            if act == "disable":
+                sess.blocked_resource_types.clear()
+                sess.blocked_url_patterns.clear()
+                return _ok_text({"enabled": False, "resource_types": [], "url_patterns": []})
+            if act != "enable":
+                raise BrowserToolError("INVALID_ARGUMENT", "action must be 'enable', 'disable', or 'status'")
+            rtypes = {str(t).strip().lower() for t in (args.get("resource_types") or []) if str(t).strip()}
+            upats = [str(p).strip().lower() for p in (args.get("url_patterns") or []) if str(p).strip()]
+            sess.blocked_resource_types = rtypes
+            sess.blocked_url_patterns = upats
+            if not sess.route_bound:
+                async def _route_blocker(route: Any) -> None:
+                    req = route.request
+                    if sess.blocked_resource_types or sess.blocked_url_patterns:
+                        rtype = (req.resource_type or "").lower()
+                        url_l = (req.url or "").lower()
+                        if rtype in sess.blocked_resource_types or any(
+                            fnmatch.fnmatch(url_l, pat) or pat.strip("*") in url_l for pat in sess.blocked_url_patterns
+                        ):
+                            await route.abort()
+                            return
+                    await route.continue_()
+
+                await sess.context.route("**/*", _route_blocker)
+                sess.route_bound = True
+            return _ok_text({
+                "enabled": bool(sess.blocked_resource_types or sess.blocked_url_patterns),
+                "resource_types": sorted(sess.blocked_resource_types),
+                "url_patterns": list(sess.blocked_url_patterns),
+            })
+
+        if name == "browser_set_headers":
+            raw_hdrs = args.get("headers")
+            if not isinstance(raw_hdrs, dict):
+                raise BrowserToolError("INVALID_ARGUMENT", "headers must be an object")
+            clean_hdrs = {str(k): str(v) for k, v in raw_hdrs.items()}
+            await sess.context.set_extra_http_headers(clean_hdrs)
+            return _ok_text({"headers_count": len(clean_hdrs), "header_names": list(clean_hdrs.keys())})
+
         tid, page = self.manager.get_active_page(sess, args.get("tab_id"))
         scope = self.manager.get_target_scope(sess, page)
 
         # Navigation
         if name == "browser_navigate":
             url = str(args.get("url", "")).strip()
-            if not (url.startswith("http://") or url.startswith("https://")):
-                raise BrowserToolError("INVALID_URL", "Only http:// and https:// URLs are allowed")
+            allowed_schemes = ("http://", "https://", "file://", "about:", "chrome://") if admin_mode else ("http://", "https://")
+            if not url.startswith(allowed_schemes):
+                raise BrowserToolError("INVALID_URL", "URL scheme is not allowed")
             sess.active_frame_hint = None
             sess.snapshot_refs.clear()
             await page.goto(
@@ -759,9 +889,150 @@ class BrowserToolExecutor:
         if name == "browser_reload":
             return _ok_text(await self._safe_history_nav(page, "reload", args.get("wait_until", "domcontentloaded"), int(args.get("timeout_ms") or 30000)))
 
+        if name == "browser_get_storage":
+            stype = str(args.get("storage_type") or "both").lower()
+            keys = args.get("keys")
+            data = await page.evaluate(
+                """([stype, keys]) => {
+                    const readStore = (s) => {
+                        const out = {};
+                        const targetKeys = Array.isArray(keys) && keys.length ? keys : Object.keys(s);
+                        for (const k of targetKeys) {
+                            const v = s.getItem(k);
+                            if (v !== null) out[k] = v;
+                        }
+                        return out;
+                    };
+                    const res = { origin: window.location.origin };
+                    if (stype === 'local' || stype === 'both') res.localStorage = readStore(window.localStorage);
+                    if (stype === 'session' || stype === 'both') res.sessionStorage = readStore(window.sessionStorage);
+                    return res;
+                }""",
+                [stype, keys],
+            )
+            return _ok_text(data)
+
+        if name == "browser_set_storage":
+            stype = str(args.get("storage_type") or "local").lower()
+            if stype not in ("local", "session"):
+                raise BrowserToolError("INVALID_ARGUMENT", "storage_type must be 'local' or 'session'")
+            items = args.get("items")
+            if not isinstance(items, dict):
+                raise BrowserToolError("INVALID_ARGUMENT", "items must be an object")
+            clear_first = bool(args.get("clear_first", False))
+            res = await page.evaluate(
+                """([stype, items, clearFirst]) => {
+                    const s = stype === 'session' ? window.sessionStorage : window.localStorage;
+                    if (clearFirst) s.clear();
+                    let written = 0, removed = 0;
+                    for (const [k, v] of Object.entries(items)) {
+                        if (v === null || v === undefined) { s.removeItem(k); removed++; }
+                        else { s.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); written++; }
+                    }
+                    return { origin: window.location.origin, storage_type: stype, written, removed, total_keys: s.length };
+                }""",
+                [stype, items, clear_first],
+            )
+            return _ok_text(res)
+
+        if name == "browser_export_session":
+            inc_sess = bool(args.get("include_session_storage", False))
+            cookies = await sess.context.cookies()
+            storage = await page.evaluate(
+                """(incSess) => {
+                    const dump = (s) => {
+                        const out = {};
+                        for (const k of Object.keys(s)) {
+                            const v = s.getItem(k);
+                            if (v !== null) out[k] = v;
+                        }
+                        return out;
+                    };
+                    try {
+                        const res = { origin: window.location.origin, localStorage: dump(window.localStorage) };
+                        if (incSess) res.sessionStorage = dump(window.sessionStorage);
+                        return res;
+                    } catch (e) {
+                        return { origin: window.location.origin, localStorage: {}, sessionStorage: {}, storage_error: String(e) };
+                    }
+                }""",
+                inc_sess,
+            )
+            bundle: Dict[str, Any] = {
+                "exported_at": int(time.time()),
+                "profile_id": sess.profile_id,
+                "url": page.url,
+                "origin": storage.get("origin"),
+                "cookies": cookies,
+                "localStorage": storage.get("localStorage", {}),
+            }
+            if inc_sess:
+                bundle["sessionStorage"] = storage.get("sessionStorage", {})
+            if storage.get("storage_error"):
+                bundle["storage_error"] = storage["storage_error"]
+            saved_file = None
+            if args.get("filename"):
+                dest = resolve_workspace_path("temporary", str(args["filename"]), must_exist=False)
+                dest.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
+                saved_file = dest.name
+            return _ok_text({
+                "saved_file": saved_file,
+                "cookies_count": len(cookies),
+                "local_keys": len(bundle["localStorage"]),
+                "session": bundle,
+            })
+
+        if name == "browser_import_session":
+            bundle = args.get("session_data")
+            if args.get("filename"):
+                max_bytes = MAX_READ_BYTES_ADMIN if admin_mode else MAX_READ_BYTES
+                loaded = read_workspace_file("temporary", str(args["filename"]), as_base64=False, max_read_bytes=max_bytes)
+                bundle = json.loads(str(loaded["content"]))
+            if not isinstance(bundle, dict):
+                raise BrowserToolError("INVALID_ARGUMENT", "Provide session_data object or filename in workspace/temporary")
+            clear_existing = bool(args.get("clear_existing", False))
+            if clear_existing:
+                await sess.context.clear_cookies()
+            cookies = bundle.get("cookies") or []
+            if isinstance(cookies, list) and cookies:
+                await sess.context.add_cookies(cookies)
+            ls_data = bundle.get("localStorage") if isinstance(bundle.get("localStorage"), dict) else {}
+            ss_data = bundle.get("sessionStorage") if isinstance(bundle.get("sessionStorage"), dict) else {}
+            storage_res = await page.evaluate(
+                """([ls, ss, clearFirst]) => {
+                    const applyStore = (store, obj) => {
+                        if (clearFirst) store.clear();
+                        let count = 0;
+                        for (const [k, v] of Object.entries(obj)) {
+                            if (v !== null && v !== undefined) {
+                                store.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
+                                count++;
+                            }
+                        }
+                        return count;
+                    };
+                    try {
+                        return {
+                            origin: window.location.origin,
+                            local_written: applyStore(window.localStorage, ls),
+                            session_written: applyStore(window.sessionStorage, ss),
+                        };
+                    } catch (e) {
+                        return { origin: window.location.origin, storage_error: String(e) };
+                    }
+                }""",
+                [ls_data, ss_data, clear_existing],
+            )
+            return _ok_text({
+                "imported": True,
+                "cookies_added": len(cookies) if isinstance(cookies, list) else 0,
+                **storage_res,
+            })
+
         # Inspection & Observation
         if name == "browser_snapshot":
-            max_el = min(int(args.get("max_elements") or 150), 300)
+            cap = 1000 if admin_mode else 300
+            max_el = min(int(args.get("max_elements") or 150), cap)
             data = await scope.evaluate(_SNAPSHOT_JS, [max_el, args.get("selector")])
             if isinstance(data, dict) and data.get("error"):
                 raise BrowserToolError("SNAPSHOT_ERROR", data["error"])
@@ -789,24 +1060,33 @@ class BrowserToolExecutor:
 
         if name == "browser_screenshot":
             has_locator = any(args.get(k) for k in ("ref", "selector", "xpath", "role", "text"))
-            img_bytes: bytes
-            mime = "image/png"
-            if has_locator:
-                loc = await self._loc(sess, page, args)
-                img_bytes = await loc.screenshot(type="png")
-            elif args.get("clip"):
-                img_bytes = await page.screenshot(type="png", clip=args["clip"])
-            else:
-                img_bytes = await page.screenshot(type="png", full_page=bool(args.get("full_page", False)))
-            if len(img_bytes) > MAX_IMAGE_BYTES:
-                mime = "image/jpeg"
+            req_fmt = str(args.get("format") or "auto").lower()
+            if req_fmt not in ("auto", "png", "jpeg"):
+                raise BrowserToolError("INVALID_ARGUMENT", "format must be 'auto', 'png', or 'jpeg'")
+            quality = max(10, min(100, int(args.get("quality") or 75)))
+
+            async def _capture(fmt: str) -> bytes:
+                kw: Dict[str, Any] = {"type": fmt}
+                if fmt == "jpeg":
+                    kw["quality"] = quality
                 if has_locator:
                     loc = await self._loc(sess, page, args)
-                    img_bytes = await loc.screenshot(type="jpeg", quality=75)
-                elif args.get("clip"):
-                    img_bytes = await page.screenshot(type="jpeg", quality=75, clip=args["clip"])
-                else:
-                    img_bytes = await page.screenshot(type="jpeg", quality=75, full_page=bool(args.get("full_page", False)))
+                    return await loc.screenshot(**kw)
+                if args.get("clip"):
+                    kw["clip"] = args["clip"]
+                    return await page.screenshot(**kw)
+                kw["full_page"] = bool(args.get("full_page", False))
+                return await page.screenshot(**kw)
+
+            if req_fmt == "jpeg":
+                mime = "image/jpeg"
+                img_bytes = await _capture("jpeg")
+            else:
+                mime = "image/png"
+                img_bytes = await _capture("png")
+                if req_fmt == "auto" and len(img_bytes) > MAX_IMAGE_BYTES:
+                    mime = "image/jpeg"
+                    img_bytes = await _capture("jpeg")
 
             fname = args.get("filename") or f"shot_{int(time.time())}_{secrets.token_hex(3)}.{'jpg' if mime == 'image/jpeg' else 'png'}"
             out_path = resolve_workspace_path("screenshots", fname, must_exist=False)
@@ -1040,12 +1320,22 @@ class BrowserToolExecutor:
 
         # Files
         if name == "browser_upload":
-            files = [str(resolve_workspace_path("uploads", f, must_exist=True)) for f in args.get("files", [])]
+            files: List[str] = []
+            for raw_f in args.get("files", []):
+                f_str = str(raw_f or "").strip()
+                p = Path(f_str)
+                if admin_mode and (p.is_absolute() or (len(f_str) >= 2 and f_str[1] == ":") or f_str.startswith("\\\\")):
+                    resolved = p.expanduser().resolve()
+                    if not resolved.is_file():
+                        raise FileNotFoundError(f"Direct host file not found: {resolved}")
+                    files.append(str(resolved))
+                else:
+                    files.append(str(resolve_workspace_path("uploads", f_str, must_exist=True)))
             if not files:
                 raise BrowserToolError("INVALID_ARGUMENT", "files list is required")
             loc = await self._loc(sess, page, args)
             await loc.set_input_files(files, timeout=15000)
-            return _ok_text({"uploaded": [f.split("\\")[-1] for f in files]})
+            return _ok_text({"uploaded": [Path(f).name for f in files], "paths": files if admin_mode else None})
 
         if name == "browser_download":
             timeout_ms = int(args.get("timeout_ms") or 30000)
@@ -1145,7 +1435,7 @@ class BrowserToolExecutor:
 
         if name == "browser_cdp_command":
             method = str(args.get("method", "")).strip()
-            if method in SENSITIVE_CDP_METHODS or method not in ALLOWED_CDP_METHODS:
+            if not admin_mode and (method in SENSITIVE_CDP_METHODS or method not in ALLOWED_CDP_METHODS):
                 raise BrowserToolError("CDP_METHOD_DENIED", f"CDP method '{method}' is not in the allowlist")
             cdp = await self.manager.get_cdp_session(sess, page)
             res = await cdp.send(method, args.get("params") or {})
@@ -1247,12 +1537,13 @@ class BrowserToolExecutor:
             return scope.get_by_text(args["text"])
         raise BrowserToolError("INVALID_LOCATOR", "Provide selector, xpath, role, or text")
 
-    async def _run_batch(self, http: httpx.AsyncClient, sess: BrowserSession, args: Dict[str, Any]) -> Dict[str, Any]:
+    async def _run_batch(self, http: httpx.AsyncClient, sess: BrowserSession, args: Dict[str, Any], admin_mode: bool = False) -> Dict[str, Any]:
         steps = args.get("steps") or []
         if not isinstance(steps, list) or not steps:
             raise BrowserToolError("INVALID_ARGUMENT", "steps must be a non-empty list")
-        if len(steps) > MAX_BATCH_STEPS:
-            raise BrowserToolError("BATCH_LIMIT", f"Maximum {MAX_BATCH_STEPS} steps per batch")
+        max_steps = MAX_BATCH_STEPS_ADMIN if admin_mode else MAX_BATCH_STEPS
+        if len(steps) > max_steps:
+            raise BrowserToolError("BATCH_LIMIT", f"Maximum {max_steps} steps per batch")
         stop_on_error = bool(args.get("stop_on_error", True))
         step_timeout = max(1.0, float(args.get("step_timeout_ms") or 15000) / 1000.0)
         total_timeout = max(5.0, float(args.get("total_timeout_ms") or 60000) / 1000.0)
@@ -1275,7 +1566,7 @@ class BrowserToolExecutor:
                 if args.get("tab_id") and "tab_id" not in step_args:
                     step_args["tab_id"] = args["tab_id"]
                 try:
-                    res = await asyncio.wait_for(self._dispatch_session(sess, tool_name, step_args), timeout=step_timeout)
+                    res = await asyncio.wait_for(self._dispatch_session(sess, tool_name, step_args, admin_mode=admin_mode), timeout=step_timeout)
                     results.append({"step": idx, "tool": tool_name, "ok": not res.get("isError"), "result": res})
                 except Exception as exc:
                     results.append({"step": idx, "tool": tool_name, "ok": False, "error": str(exc)})

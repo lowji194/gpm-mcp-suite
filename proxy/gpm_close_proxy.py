@@ -24,20 +24,39 @@ LISTEN_PORT = int(os.environ.get("GPM_PROXY_PORT", "9497"))
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+def _is_tailscale_ipv4(ip: str) -> bool:
+    parts = ip.strip().split(".")
+    if len(parts) != 4:
+        return False
+    try:
+        a, b = int(parts[0]), int(parts[1])
+        return a == 100 and 64 <= b <= 127
+    except ValueError:
+        return False
+
+
 def _detect_tailscale_ip() -> str:
     env_ip = os.environ.get("GPM_TAILSCALE_IP", "").strip()
     if env_ip:
         return env_ip
+    for exe in ("tailscale", r"C:\Program Files\Tailscale\tailscale.exe"):
+        try:
+            res = subprocess.run(
+                [exe, "ip", "-4"],
+                capture_output=True, text=True, timeout=5, creationflags=NO_WINDOW,
+            )
+            if res.returncode == 0:
+                for line in res.stdout.splitlines():
+                    ip = line.strip()
+                    if _is_tailscale_ipv4(ip):
+                        return ip
+        except Exception:
+            pass
     try:
-        res = subprocess.run(
-            ["tailscale", "ip", "-4"],
-            capture_output=True, text=True, timeout=5, creationflags=NO_WINDOW,
-        )
-        if res.returncode == 0:
-            for line in res.stdout.splitlines():
-                ip = line.strip()
-                if ip.startswith("100."):
-                    return ip
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = str(info[4][0]).strip()
+            if _is_tailscale_ipv4(ip):
+                return ip
     except Exception:
         pass
     return ""
@@ -52,18 +71,42 @@ class CDPForwardManager:
         self._servers: dict[int, tuple[socket.socket, threading.Event]] = {}
 
     def ensure_port(self, port: int) -> bool:
-        if not self._bind_ip or not port or port <= 0:
+        try:
+            port = int(port)
+        except Exception:
+            return False
+        if port <= 0:
             return False
         with self._lock:
+            if not self._bind_ip:
+                self._bind_ip = _detect_tailscale_ip()
+            if not self._bind_ip:
+                return False
             if port in self._servers:
                 return True
-            try:
-                srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                srv.bind((self._bind_ip, port))
-                srv.listen(64)
-                srv.settimeout(1.0)
-            except Exception:
+            srv: socket.socket | None = None
+            for attempt in range(2):
+                try:
+                    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    srv.bind((self._bind_ip, port))
+                    srv.listen(64)
+                    srv.settimeout(1.0)
+                    break
+                except Exception:
+                    if srv is not None:
+                        try:
+                            srv.close()
+                        except Exception:
+                            pass
+                        srv = None
+                    if attempt == 0:
+                        refreshed = _detect_tailscale_ip()
+                        if refreshed and refreshed != self._bind_ip:
+                            self._bind_ip = refreshed
+                            continue
+                    return False
+            if srv is None:
                 return False
             stop_ev = threading.Event()
             self._servers[port] = (srv, stop_ev)
@@ -736,9 +779,12 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 if resp.status == 200 and "/profiles/start/" in self.path:
                     try:
                         s_obj = json.loads(raw.decode("utf-8", errors="replace"))
-                        port_val = ((s_obj.get("data") or {}).get("remote_debugging_port")) if isinstance(s_obj, dict) else None
-                        if isinstance(port_val, int) and port_val > 0:
-                            CDP_FORWARDER.ensure_port(port_val)
+                        data_node = (s_obj.get("data") or {}) if isinstance(s_obj, dict) else {}
+                        port_val = data_node.get("remote_debugging_port")
+                        if not port_val and isinstance(data_node.get("remote_debugging_address"), str) and ":" in data_node["remote_debugging_address"]:
+                            port_val = data_node["remote_debugging_address"].rsplit(":", 1)[1]
+                        if port_val:
+                            CDP_FORWARDER.ensure_port(int(port_val))
                     except Exception:
                         pass
                 if is_tools_list and resp.status == 200:

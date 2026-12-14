@@ -63,6 +63,21 @@ def _extract_mcp_result_payload(rpc_json: Dict[str, Any]) -> Any:
     return result
 
 
+def _parse_rpc_response(resp: httpx.Response) -> Dict[str, Any]:
+    ct = (resp.headers.get("content-type") or "").lower()
+    if "text/event-stream" in ct:
+        last_data = None
+        for line in resp.text.splitlines():
+            if line.startswith("data:"):
+                payload = line[5:].strip()
+                if payload and payload != "[DONE]":
+                    last_data = payload
+        if last_data is not None:
+            return json.loads(last_data)
+        raise BrowserToolError("GPM_API_ERROR", "Empty SSE response from GPM MCP")
+    return resp.json()
+
+
 class LocalGPMClient:
     """Internal client for calling local GPM Login MCP (127.0.0.1:9495/mcp)."""
 
@@ -128,7 +143,7 @@ class LocalGPMClient:
                     headers["mcp-session-id"] = sid
                 resp = await http.post(self.mcp_url, headers=headers, json=payload)
             resp.raise_for_status()
-            return _extract_mcp_result_payload(resp.json())
+            return _extract_mcp_result_payload(_parse_rpc_response(resp))
 
 
 def _validate_loopback_cdp_url(raw_url: str) -> str:
@@ -187,6 +202,7 @@ class BrowserSession:
     cdp_url: str
     browser: Browser
     context: BrowserContext
+    profile_name: str = ""
     tabs: Dict[str, Page] = field(default_factory=dict)
     page_to_tab_id: Dict[int, str] = field(default_factory=dict)
     active_tab_id: str = ""
@@ -206,6 +222,9 @@ class BrowserSession:
     downloads: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     snapshot_refs: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     cdp_client: Optional[CDPSession] = None
+    blocked_resource_types: set[str] = field(default_factory=set)
+    blocked_url_patterns: List[str] = field(default_factory=list)
+    route_bound: bool = False
 
     def next_tab_id(self) -> str:
         self.tab_counter += 1
@@ -282,6 +301,7 @@ class BrowserSessionManager:
 
         def _on_request(req: Any) -> None:
             req_id = f"req_{id(req)}"
+            raw_hdrs = dict(req.headers or {})
             entry = {
                 "request_id": req_id,
                 "ts": int(time.time()),
@@ -289,7 +309,8 @@ class BrowserSessionManager:
                 "method": req.method,
                 "url": req.url,
                 "resource_type": req.resource_type,
-                "headers": redact_headers(req.headers),
+                "headers": redact_headers(raw_hdrs),
+                "_raw_headers": raw_hdrs,
                 "status": None,
             }
             session.network_requests.append(entry)
@@ -301,10 +322,12 @@ class BrowserSessionManager:
 
         async def _capture_response(resp: Any) -> None:
             req_id = f"req_{id(resp.request)}"
+            raw_resp_hdrs = dict(resp.headers or {})
             entry = session.network_by_id.get(req_id)
             if entry is not None:
                 entry["status"] = resp.status
-                entry["response_headers"] = redact_headers(resp.headers)
+                entry["response_headers"] = redact_headers(raw_resp_hdrs)
+                entry["_raw_response_headers"] = raw_resp_hdrs
             ct = (resp.headers or {}).get("content-type", "")
             body_preview = ""
             if any(k in ct.lower() for k in ("json", "text", "xml", "javascript")):
@@ -317,7 +340,8 @@ class BrowserSessionManager:
                 "request_id": req_id,
                 "url": resp.url,
                 "status": resp.status,
-                "headers": redact_headers(resp.headers),
+                "headers": redact_headers(raw_resp_hdrs),
+                "_raw_headers": raw_resp_hdrs,
                 "body_preview": body_preview,
             }
 
@@ -428,7 +452,7 @@ class BrowserSessionManager:
         cdp.on("Page.downloadWillBegin", _on_will_begin)
         cdp.on("Page.downloadProgress", _on_progress)
 
-    async def _attach_cdp(self, profile_id: str, cdp_url: str, existing_session_id: Optional[str] = None) -> BrowserSession:
+    async def _attach_cdp(self, profile_id: str, cdp_url: str, existing_session_id: Optional[str] = None, profile_name: str = "") -> BrowserSession:
         await self.start()
         assert self._playwright is not None
         browser = await self._playwright.chromium.connect_over_cdp(cdp_url, timeout=15000)
@@ -443,6 +467,7 @@ class BrowserSessionManager:
             cdp_url=cdp_url,
             browser=browser,
             context=context,
+            profile_name=profile_name,
         )
 
         def _on_disconnected(_: Any) -> None:
@@ -464,11 +489,36 @@ class BrowserSessionManager:
         self._profile_to_session[profile_id] = sid
         return session
 
+    async def _prune_stale_sessions_unlocked(self, idle_ttl_sec: int = 7200) -> None:
+        now = time.time()
+        to_drop: List[BrowserSession] = []
+        for s in list(self._sessions.values()):
+            is_dead = not s.connected or not s.browser.is_connected()
+            is_expired = (now - s.last_used) > idle_ttl_sec
+            if is_dead or is_expired:
+                to_drop.append(s)
+        for s in to_drop:
+            self._sessions.pop(s.session_id, None)
+            if self._profile_to_session.get(s.profile_id) == s.session_id:
+                self._profile_to_session.pop(s.profile_id, None)
+            s.connected = False
+            try:
+                await s.browser.close()
+            except Exception:
+                pass
+
     async def connect(self, http: httpx.AsyncClient, profile_id: str, start_if_needed: bool = True) -> BrowserSession:
         if not profile_id:
             raise BrowserToolError("INVALID_ARGUMENT", "profile_id is required")
         async with self._global_lock:
+            await self._prune_stale_sessions_unlocked()
             existing_sid = self._profile_to_session.get(profile_id)
+            if not existing_sid:
+                p_lower = profile_id.strip().lower()
+                for s in self._sessions.values():
+                    if s.profile_name and s.profile_name.strip().lower() == p_lower:
+                        existing_sid = s.session_id
+                        break
             if existing_sid and existing_sid in self._sessions:
                 sess = self._sessions[existing_sid]
                 if sess.connected and sess.browser.is_connected():
@@ -481,6 +531,7 @@ class BrowserSessionManager:
             cdp_from_status: Optional[str] = None
             status_is_running: Optional[bool] = None
             resolved_profile_id = profile_id
+            resolved_profile_name = ""
             try:
                 status_info = await self._gpm.call_tool(http, "get_profile_status", {"id": profile_id})
                 if isinstance(status_info, dict):
@@ -489,6 +540,7 @@ class BrowserSessionManager:
                         resolved_pid = str(sdata.get("profile_id") or "").strip()
                         if resolved_pid:
                             resolved_profile_id = resolved_pid
+                        resolved_profile_name = str(sdata.get("profile_name") or "").strip()
                         if "is_running" in sdata:
                             status_is_running = bool(sdata.get("is_running"))
                 cdp_from_status = _find_cdp_in_obj(status_info)
@@ -529,6 +581,10 @@ class BrowserSessionManager:
                     "Firefox profiles do not use Chromium CDP; WebDriver BiDi is not yet implemented.",
                 )
 
+            if not resolved_profile_name and isinstance(profile_info, dict):
+                pdata = profile_info.get("data") if isinstance(profile_info.get("data"), dict) else profile_info
+                if isinstance(pdata, dict):
+                    resolved_profile_name = str(pdata.get("name") or "").strip()
             cached_cdp = None if status_is_running is False else self._known_cdp_urls.get(resolved_profile_id)
             cdp_raw = cdp_from_status or _find_cdp_in_obj(profile_info) or cached_cdp
             if not cdp_raw and start_if_needed:
@@ -536,7 +592,7 @@ class BrowserSessionManager:
                 cdp_raw = _find_cdp_in_obj(started)
             cdp_url = _validate_loopback_cdp_url(cdp_raw or "")
             self._known_cdp_urls[resolved_profile_id] = cdp_url
-            return await self._attach_cdp(resolved_profile_id, cdp_url)
+            return await self._attach_cdp(resolved_profile_id, cdp_url, profile_name=resolved_profile_name)
 
     async def _reconnect_locked(self, http: httpx.AsyncClient, sess: BrowserSession) -> BrowserSession:
         try:
@@ -544,7 +600,7 @@ class BrowserSessionManager:
         except Exception:
             pass
         try:
-            return await self._attach_cdp(sess.profile_id, sess.cdp_url, existing_session_id=sess.session_id)
+            return await self._attach_cdp(sess.profile_id, sess.cdp_url, existing_session_id=sess.session_id, profile_name=sess.profile_name)
         except Exception:
             try:
                 status_info = await self._gpm.call_tool(http, "get_profile_status", {"id": sess.profile_id})
@@ -552,13 +608,13 @@ class BrowserSessionManager:
                 if live_cdp:
                     cdp_url = _validate_loopback_cdp_url(live_cdp)
                     self._known_cdp_urls[sess.profile_id] = cdp_url
-                    return await self._attach_cdp(sess.profile_id, cdp_url, existing_session_id=sess.session_id)
+                    return await self._attach_cdp(sess.profile_id, cdp_url, existing_session_id=sess.session_id, profile_name=sess.profile_name)
             except Exception:
                 pass
             started = await self._gpm.call_tool(http, "start_profile", {"id": sess.profile_id})
             cdp_url = _validate_loopback_cdp_url(_find_cdp_in_obj(started) or "")
             self._known_cdp_urls[sess.profile_id] = cdp_url
-            return await self._attach_cdp(sess.profile_id, cdp_url, existing_session_id=sess.session_id)
+            return await self._attach_cdp(sess.profile_id, cdp_url, existing_session_id=sess.session_id, profile_name=sess.profile_name)
 
     async def reconnect(self, http: httpx.AsyncClient, session_id: Optional[str] = None, profile_id: Optional[str] = None) -> BrowserSession:
         async with self._global_lock:
@@ -587,10 +643,15 @@ class BrowserSessionManager:
     def _resolve_session_unlocked(self, session_id: Optional[str] = None, profile_id: Optional[str] = None) -> BrowserSession:
         if session_id and session_id in self._sessions:
             return self._sessions[session_id]
-        if profile_id and profile_id in self._profile_to_session:
-            sid = self._profile_to_session[profile_id]
-            if sid in self._sessions:
-                return self._sessions[sid]
+        if profile_id:
+            if profile_id in self._profile_to_session:
+                sid = self._profile_to_session[profile_id]
+                if sid in self._sessions:
+                    return self._sessions[sid]
+            p_lower = profile_id.strip().lower()
+            for s in self._sessions.values():
+                if s.profile_name and s.profile_name.strip().lower() == p_lower:
+                    return s
         if not session_id and not profile_id and len(self._sessions) == 1:
             return next(iter(self._sessions.values()))
         raise BrowserToolError("SESSION_NOT_FOUND", "Browser session not found. Call browser_connect first.")
@@ -629,11 +690,18 @@ class BrowserSessionManager:
 
     def list_sessions(self) -> List[Dict[str, Any]]:
         out: List[Dict[str, Any]] = []
-        for s in self._sessions.values():
+        for s in list(self._sessions.values()):
+            is_conn = bool(s.connected and s.browser.is_connected())
+            if not is_conn:
+                self._sessions.pop(s.session_id, None)
+                if self._profile_to_session.get(s.profile_id) == s.session_id:
+                    self._profile_to_session.pop(s.profile_id, None)
+                continue
             out.append({
                 "session_id": s.session_id,
                 "profile_id": s.profile_id,
-                "connected": bool(s.connected and s.browser.is_connected()),
+                "profile_name": s.profile_name,
+                "connected": True,
                 "active_tab_id": s.active_tab_id,
                 "tab_count": len(s.tabs),
                 "active_frame": s.active_frame_hint,

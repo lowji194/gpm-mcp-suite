@@ -8,6 +8,7 @@ import re
 import select
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -150,7 +151,22 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
         req = urllib.request.Request(f"{REMOTE_API}{self.path}", data=body, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            resp = None
+            last_exc: Exception | None = None
+            attempts = 2 if method == "GET" and "/profiles/start/" not in self.path else 1
+            for attempt in range(attempts):
+                try:
+                    resp = urllib.request.urlopen(req, timeout=60)
+                    break
+                except urllib.error.HTTPError:
+                    raise
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt + 1 < attempts:
+                        time.sleep(1.0)
+            if resp is None and last_exc is not None:
+                raise last_exc
+            with resp:
                 raw = resp.read()
                 if resp.status == 200 and "/profiles/start/" in self.path:
                     try:
@@ -158,9 +174,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         data = obj.get("data") if isinstance(obj, dict) else None
                         if isinstance(data, dict):
                             port = data.get("remote_debugging_port")
+                            if not port and isinstance(data.get("remote_debugging_address"), str) and ":" in data["remote_debugging_address"]:
+                                port = data["remote_debugging_address"].rsplit(":", 1)[1]
                             pid = str(data.get("profile_id") or "").strip() or None
-                            if isinstance(port, int) and port > 0:
-                                TUNNELS.ensure_tunnel(port, pid)
+                            if port and int(port) > 0:
+                                TUNNELS.ensure_tunnel(int(port), pid)
                             if isinstance(data.get("driver_path"), str):
                                 data["driver_path"] = _rewrite_driver_path(data["driver_path"])
                             raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")

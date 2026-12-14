@@ -72,11 +72,11 @@ def list_workspace_files(area: str) -> List[Dict[str, object]]:
     return items
 
 
-def read_workspace_file(area: str, filename: str, as_base64: bool = False) -> Dict[str, object]:
+def read_workspace_file(area: str, filename: str, as_base64: bool = False, max_read_bytes: int = MAX_READ_BYTES) -> Dict[str, object]:
     path = resolve_workspace_path(area, filename, must_exist=True)
     size = path.stat().st_size
-    if size > MAX_READ_BYTES:
-        raise ValueError(f"File size ({size} bytes) exceeds {MAX_READ_BYTES} byte limit")
+    if size > max_read_bytes:
+        raise ValueError(f"File size ({size} bytes) exceeds {max_read_bytes} byte limit")
     data = path.read_bytes()
     if as_base64:
         return {
